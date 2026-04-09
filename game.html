@@ -1,0 +1,1407 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<title>青い鬼 〜ゆづきの脱出〜</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box;}
+body{background:#060608;display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:100vh;font-family:'MS Gothic','Hiragino Kaku Gothic Pro',monospace;user-select:none;overflow:hidden;}
+#wrap{display:flex;flex-direction:column;align-items:center;}
+canvas{display:block;border:2px solid #223;box-shadow:0 0 40px rgba(20,20,80,0.9);}
+#hud{width:800px;background:#090910;border:1px solid #1a1a30;border-top:none;padding:6px 14px;display:flex;align-items:center;justify-content:space-between;font-size:12px;color:#778;}
+#hudLeft{display:flex;align-items:center;gap:14px;}
+#hudRight{font-size:10px;color:#445;}
+.keyDot{width:14px;height:14px;border-radius:50%;border:2px solid #333;display:inline-block;vertical-align:middle;margin-left:3px;transition:all .3s;}
+.keyDot.red{background:#cc2222;border-color:#ff4444;box-shadow:0 0 6px #ff2222;}
+.keyDot.blue{background:#2244cc;border-color:#4466ff;box-shadow:0 0 6px #2244ff;}
+.keyDot.dim{background:#1a1a22;border-color:#2a2a33;}
+#codeStatus{font-size:11px;color:#336;}
+#codeStatus.unlocked{color:#22aa44;}
+#timer{font-size:11px;color:#445;min-width:50px;text-align:right;}
+</style>
+</head>
+<body>
+<div id="wrap">
+<canvas id="cv" width="800" height="560"></canvas>
+<div id="hud">
+  <div id="hudLeft">
+    <span id="roomName">一階</span>
+    <span>鍵:<span class="keyDot dim" id="kRed"></span><span class="keyDot dim" id="kBlue"></span></span>
+    <span id="codeStatus">暗号: ???</span>
+  </div>
+  <span id="timer">0:00</span>
+  <div id="hudRight">矢印/WASD:移動 | Space:隠れる・読む・暗号入力 | Enter:決定</div>
+</div>
+</div>
+<script>
+const CW=800,CH=560,TILE=40,COLS=80,ROWS=30;
+const MAP_PX_W=COLS*TILE,MAP_PX_H=ROWS*TILE;
+const T_FLOOR=0,T_WALL=1,T_DOOR_R=2,T_KEY_R=3,T_EXIT=4,
+      T_HIDE=5,T_NOTE=6,T_DOOR_OPEN=7,T_KEY_B=8,
+      T_DOOR_B=9,T_CODE_PANEL=10,T_DOOR_CODE=11;
+const W=T_WALL,_=T_FLOOR,DR=T_DOOR_R,KR=T_KEY_R,EX=T_EXIT,
+      H=T_HIDE,N=T_NOTE,KB=T_KEY_B,DB=T_DOOR_B,CP=T_CODE_PANEL,DC=T_DOOR_CODE;
+
+const MAP_BASE=[
+// row0
+[W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W],
+// row1: 脱出口ゾーン EX@72 H@5 H@47
+[W,_,_,_,_,H,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,H,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,EX,_,_,_,_,_,_,W],
+// row2: H@3 H@77
+[W,_,_,H,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,H,_,W],
+// row3: H@16 H@65
+[W,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,H,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,H,_,_,_,_,_,_,_,_,_,_,_,_,_,W],
+// row4: 壁 DC@35
+[W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,DC,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W],
+// row5: 上層ホール全開
+[W,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,W],
+// row6: 内壁@12 内壁@52
+[W,_,_,_,_,_,_,_,_,_,_,_,W,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,W,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,W],
+// row7: N@5 H@9 内壁@12 CP@45 内壁@52 H@62
+[W,_,_,_,_,N,_,_,_,H,_,_,W,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,CP,_,_,_,_,_,_,W,_,_,_,_,_,_,_,_,_,H,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,W],
+// row8: H@9 内壁@12 内壁@52
+[W,_,_,_,_,_,_,_,_,H,_,_,W,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,W,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,W],
+// row9: 内壁@12 内壁@52
+[W,_,_,_,_,_,_,_,_,_,_,_,W,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,W,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,W],
+// row10: col12開放 内壁@52 H@69
+[W,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,W,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,H,_,_,_,_,_,_,_,_,_,W],
+// row11: 内壁@52
+[W,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,W,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,W],
+// row12: 全開 H@3 H@70
+[W,_,_,H,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,H,_,_,_,_,_,_,_,_,W],
+// row13: 壁 DB@20
+[W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,DB,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W],
+// row14: 中間ホール
+[W,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,W],
+// row15:
+[W,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,W],
+// row16: N@3 内壁@15
+[W,_,_,N,_,_,_,_,_,_,_,_,_,_,_,W,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,W],
+// row17: 内壁@15 KB@70
+[W,_,_,_,_,_,_,_,_,_,_,_,_,_,_,W,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,KB,_,_,_,_,_,_,_,_,W],
+// row18: H@3 内壁@15
+[W,_,_,H,_,_,_,_,_,_,_,_,_,_,_,W,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,W],
+// row19: col15開放
+[W,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,W],
+// row20: H@72
+[W,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,H,_,_,_,_,_,_,W],
+// row21: 壁 DR@40
+[W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,DR,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W],
+// row22: スタートゾーン
+[W,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,W],
+// row23:
+[W,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,W],
+// row24: H@3
+[W,_,_,H,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,W],
+// row25: N@3 KR@75
+[W,_,_,N,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,KR,_,_,_,W],
+// row26: H@68 (プレイヤースタート col5)
+[W,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,H,_,_,_,_,_,_,_,_,_,_,W],
+// row27:
+[W,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,W],
+// row28: H@3
+[W,_,_,H,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,W],
+// row29
+[W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W],
+];
+
+const NOTES={
+  '3,25':'床に落ちていたメモ…\n\n暗号の一番目の数字は\n\n　　「 4 」',
+  '3,16':'破れたページ\n\n暗号の二番目の数字は\n\n　　「 2 」',
+  '5,7':'古びた日記のページ\n\n暗号の三番目の数字は\n\n　　「 6 」\n\n（暗号パネルで入力せよ）',
+};
+const DOOR_KEY={
+  '40,21':{type:'red'},'20,13':{type:'blue'},'35,4':{type:'code'},
+};
+
+const cv=document.getElementById('cv');
+const ctx=cv.getContext('2d');
+let gameState='TITLE';
+let map=[],player={},oni={};
+let hasRed=false,hasBlue=false,codeUnlocked=false,codeInput='';
+let gameTimer=0,clearTime=0,goTimer=0,clearTimer=0,titleAnim=0;
+let camX=0,camY=0;
+let currentNote='',flashMsg='',flashTimer=0,redFlash=0;
+let heartbeatTimer=0,footstepTimer=0;
+let oniSpotTimer=0;
+let introSlide=0,introTimer=0;
+const INTRO_SLIDES=[
+  {title:'200X年、深秋',lines:['ゆづきは友人たちと','廃墟の館へ肝試しに来ていた。']},
+  {title:'通称「青い鬼の館」',lines:['その館には古くから','不気味な伝説が残っていた…']},
+  {title:'気がつくと…',lines:['友人たちとはぐれ、','気づけば一人、暗闇の中に。']},
+  {title:'扉が、閉まった。',lines:['廊下の奥から足音が聞こえる。','近づいてくる。','— 脱出口を探せ —']},
+];
+const keys={};
+let spacePressed=false,enterPressed=false,escPressed=false,numPressed='';
+
+document.addEventListener('keydown',e=>{
+  if(!keys[e.key]){
+    keys[e.key]=true;
+    if(e.key===' '){spacePressed=true;e.preventDefault();}
+    if(e.key==='Enter') enterPressed=true;
+    if(e.key==='Escape') escPressed=true;
+    if(/^[0-9]$/.test(e.key)) numPressed=e.key;
+    if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.key)) e.preventDefault();
+  }
+});
+document.addEventListener('keyup',e=>{delete keys[e.key];});
+
+// ---- AUDIO ----
+let audioCtx=null,chaseGain=null,chaseOscs=[],bgmMaster=null;
+function initAudio(){
+  if(audioCtx) return;
+  try{ audioCtx=new(window.AudioContext||window.webkitAudioContext)(); }catch(e){return;}
+  bgmMaster=audioCtx.createGain();bgmMaster.gain.value=1;bgmMaster.connect(audioCtx.destination);
+}
+function stopBGM(){
+  if(bgmMaster) bgmMaster.gain.value=0;
+  if(chaseStopTimer){clearTimeout(chaseStopTimer);chaseStopTimer=null;}
+  stopChaseBGM();
+  setTimeout(()=>{if(bgmMaster)bgmMaster.gain.value=1;},100);
+}
+// チェイスBGM：青鬼風の焦りを演出するパルス＋不協和音
+function startChaseBGM(){
+  if(!audioCtx||chaseOscs.length>0) return;
+  chaseGain=audioCtx.createGain();chaseGain.gain.value=0;
+  chaseGain.connect(bgmMaster);
+  // ベースパルス（ドクドクするテンポ感）
+  [[110,'square',0.018],[116.5,'square',0.014],[220,'triangle',0.012]].forEach(([fr,tp,vol])=>{
+    const o=audioCtx.createOscillator();
+    const lfo=audioCtx.createOscillator();
+    const lg=audioCtx.createGain();
+    const g=audioCtx.createGain();
+    const f=audioCtx.createBiquadFilter();
+    o.type=tp;o.frequency.value=fr;
+    lfo.type='square';lfo.frequency.value=4.8; // 心拍的なパルス
+    lg.gain.value=vol;g.gain.value=0.5;
+    f.type='lowpass';f.frequency.value=600;
+    lfo.connect(lg);lg.connect(g.gain);
+    o.connect(f);f.connect(g);g.connect(chaseGain);
+    o.start();lfo.start();chaseOscs.push(o,lfo);
+  });
+  // 甲高いアラーム的音（青鬼の不気味さ）
+  const oa=audioCtx.createOscillator(),ga=audioCtx.createGain();
+  const fa=audioCtx.createBiquadFilter();
+  oa.type='sawtooth';oa.frequency.value=440;
+  fa.type='highpass';fa.frequency.value=300;fa.Q.value=2;
+  ga.gain.value=0.008;
+  oa.connect(fa);fa.connect(ga);ga.connect(chaseGain);
+  oa.start();chaseOscs.push(oa);
+}
+function stopChaseBGM(){
+  chaseOscs.forEach(o=>{try{o.stop();}catch(e){}});chaseOscs=[];
+  chaseGain=null;
+}
+let chaseStopTimer=null;
+function updateChaseBGM(dist){
+  if(!audioCtx||gameState!=='PLAYING') return;
+  const chasing=!player.hiding&&dist<TILE*7;
+  if(chasing){
+    if(chaseStopTimer){clearTimeout(chaseStopTimer);chaseStopTimer=null;}
+    if(chaseOscs.length===0) startChaseBGM();
+    if(chaseGain) chaseGain.gain.setTargetAtTime(0.12,audioCtx.currentTime,0.3);
+  } else {
+    if(chaseGain) chaseGain.gain.setTargetAtTime(0,audioCtx.currentTime,0.6);
+    if(chaseOscs.length>0&&!chaseStopTimer){
+      chaseStopTimer=setTimeout(()=>{stopChaseBGM();chaseStopTimer=null;},3000);
+    }
+  }
+}
+// 初遭遇スティンガーSE
+function playSpotStinger(){
+  if(!audioCtx) return;
+  const t=audioCtx.currentTime,D=audioCtx.destination;
+  // 甲高いショック音（ジャーン）
+  [[220,0],[165,0.05],[110,0.1],[330,0],[246.9,0.08]].forEach(([fr,delay])=>{
+    const o=audioCtx.createOscillator(),g=audioCtx.createGain();
+    o.type='sawtooth';o.frequency.value=fr;
+    g.gain.setValueAtTime(0,t+delay);
+    g.gain.linearRampToValueAtTime(0.18,t+delay+0.04);
+    g.gain.exponentialRampToValueAtTime(0.001,t+delay+1.4);
+    o.connect(g);g.connect(D);o.start(t+delay);o.stop(t+delay+1.5);
+  });
+  // 低音衝撃
+  const ob=audioCtx.createOscillator(),gb=audioCtx.createGain();
+  ob.type='sine';ob.frequency.setValueAtTime(80,t);ob.frequency.exponentialRampToValueAtTime(30,t+0.8);
+  gb.gain.setValueAtTime(0.4,t);gb.gain.exponentialRampToValueAtTime(0.001,t+1.0);
+  ob.connect(gb);gb.connect(D);ob.start(t);ob.stop(t+1.2);
+}
+function playSE(type){
+  if(!audioCtx) return;
+  const t=audioCtx.currentTime,D=audioCtx.destination;
+  function noise(dur,lp,vol,st){
+    const sr=audioCtx.sampleRate,buf=audioCtx.createBuffer(1,Math.ceil(sr*dur),sr);
+    const d=buf.getChannelData(0);
+    for(let i=0;i<d.length;i++) d[i]=(Math.random()*2-1)*Math.exp(-i/(sr*dur*0.6));
+    const s=audioCtx.createBufferSource();s.buffer=buf;
+    const f=audioCtx.createBiquadFilter();f.type='lowpass';f.frequency.value=lp;
+    const g=audioCtx.createGain();g.gain.value=vol;
+    s.connect(f);f.connect(g);g.connect(D);s.start(st||t);
+  }
+  function sine(fr,dur,vol,st,tp){
+    const o=audioCtx.createOscillator(),g=audioCtx.createGain();
+    o.type=tp||'sine';o.frequency.value=fr;o.connect(g);g.connect(D);
+    const s=st||t;g.gain.setValueAtTime(vol,s);g.gain.exponentialRampToValueAtTime(0.001,s+dur);
+    o.start(s);o.stop(s+dur+0.05);
+  }
+  if(type==='key_pickup'){[523.25,659.25,783.99].forEach((f,i)=>sine(f,0.35,0.22,t+i*0.12));}
+  else if(type==='door_open'){noise(0.25,500,0.35);sine(80,0.2,0.3,t+0.05);}
+  else if(type==='hide'){
+    const sr=audioCtx.sampleRate,buf=audioCtx.createBuffer(1,Math.ceil(sr*0.18),sr);
+    const d=buf.getChannelData(0);
+    for(let i=0;i<d.length;i++) d[i]=(Math.random()*2-1)*Math.sin(Math.PI*i/d.length)*0.4;
+    const s=audioCtx.createBufferSource();s.buffer=buf;
+    const f=audioCtx.createBiquadFilter();f.type='bandpass';f.frequency.value=900;f.Q.value=0.6;
+    const g=audioCtx.createGain();g.gain.value=0.18;s.connect(f);f.connect(g);g.connect(D);s.start(t);
+  }
+  else if(type==='caught'){
+    const o=audioCtx.createOscillator(),g=audioCtx.createGain();
+    o.type='sawtooth';o.frequency.setValueAtTime(280,t);o.frequency.exponentialRampToValueAtTime(30,t+1.2);
+    g.gain.setValueAtTime(0.45,t);g.gain.exponentialRampToValueAtTime(0.001,t+1.3);
+    o.connect(g);g.connect(D);o.start(t);o.stop(t+1.35);noise(0.1,800,0.4);
+  }
+  else if(type==='clear'){[261.63,329.63,392,523.25,659.25].forEach((f,i)=>sine(f,0.9,0.18,t+i*0.16,'triangle'));}
+  else if(type==='footstep') noise(0.06,600,0.07);
+  else if(type==='code_ok'){
+    const o=audioCtx.createOscillator(),g=audioCtx.createGain();
+    o.type='sine';o.frequency.setValueAtTime(700,t);o.frequency.linearRampToValueAtTime(1100,t+0.3);
+    g.gain.setValueAtTime(0.2,t);g.gain.exponentialRampToValueAtTime(0.001,t+0.4);
+    o.connect(g);g.connect(D);o.start(t);o.stop(t+0.45);
+  }
+  else if(type==='code_bad') sine(180,0.25,0.18,t,'square');
+  else if(type==='panel_beep') sine(620,0.08,0.1);
+  else if(type==='heartbeat'){sine(70,0.07,0.25,t);sine(65,0.07,0.18,t+0.1);}
+}
+
+// ---- INIT ----
+function initGame(){
+  map=MAP_BASE.map(r=>[...r]);
+  hasRed=false;hasBlue=false;codeUnlocked=false;codeInput='';
+  gameTimer=0;goTimer=0;clearTimer=0;redFlash=0;
+  heartbeatTimer=0;footstepTimer=0;flashMsg='';flashTimer=0;
+  player={x:5*TILE+20,y:26*TILE+20,speed:2.6,radius:10,hiding:false,hideCooldown:0,
+           nearHide:null,nearNote:false,nearPanel:false,nearDoor:null};
+  oni={x:40*TILE+20,y:10*TILE+20,path:[],pathTimer:0,wanderPath:null,lastKnownPC:0,lastKnownPR:0,hasSpotted:false};
+  oniSpotTimer=0;
+  updateHUD();
+}
+
+// ---- BFS ----
+function oniWalkable(c,r){
+  if(c<0||c>=COLS||r<0||r>=ROWS) return false;
+  const t=map[r][c];
+  return t!==T_WALL&&t!==T_DOOR_R&&t!==T_DOOR_B&&t!==T_DOOR_CODE;
+}
+function bfs(sc,sr,ec,er){
+  if(sc===ec&&sr===er) return [];
+  const prev=Array.from({length:ROWS},()=>new Array(COLS).fill(null));
+  const vis=Array.from({length:ROWS},()=>new Uint8Array(COLS));
+  const q=[[sc,sr]];vis[sr][sc]=1;
+  const dirs=[[0,-1],[0,1],[-1,0],[1,0]];
+  while(q.length){
+    const[cc,cr]=q.shift();
+    if(cc===ec&&cr===er){
+      const path=[];let cur=[cc,cr];
+      while(cur[0]!==sc||cur[1]!==sr){path.unshift(cur);cur=prev[cur[1]][cur[0]];}
+      return path;
+    }
+    for(const[dc,dr]of dirs){
+      const nc=cc+dc,nr=cr+dr;
+      if(nc<0||nc>=COLS||nr<0||nr>=ROWS||vis[nr][nc]) continue;
+      if(!oniWalkable(nc,nr)) continue;
+      vis[nr][nc]=1;prev[nr][nc]=[cc,cr];q.push([nc,nr]);
+    }
+  }
+  return [];
+}
+
+// ---- COLLISION ----
+function canMoveTo(nx,ny){
+  const r=player.radius;
+  const corners=[[nx-r,ny-r],[nx+r,ny-r],[nx-r,ny+r],[nx+r,ny+r]];
+  for(const[cx,cy]of corners){
+    const c=Math.floor(cx/TILE),rr=Math.floor(cy/TILE);
+    if(c<0||c>=COLS||rr<0||rr>=ROWS) return false;
+    const t=map[rr][c];
+    if(t===T_WALL) return false;
+    if(t===T_DOOR_R&&!hasRed) return false;
+    if(t===T_DOOR_B&&!hasBlue) return false;
+    if(t===T_DOOR_CODE&&!codeUnlocked) return false;
+  }
+  for(const[cx,cy]of corners){
+    const c=Math.floor(cx/TILE),rr=Math.floor(cy/TILE);
+    if(c<0||c>=COLS||rr<0||rr>=ROWS) continue;
+    const t=map[rr][c];
+    if(t===T_DOOR_R&&hasRed){map[rr][c]=T_DOOR_OPEN;playSE('door_open');showFlash('赤の扉が開いた！');}
+    if(t===T_DOOR_B&&hasBlue){map[rr][c]=T_DOOR_OPEN;playSE('door_open');showFlash('青の扉が開いた！');}
+    if(t===T_DOOR_CODE&&codeUnlocked){map[rr][c]=T_DOOR_OPEN;playSE('door_open');showFlash('暗号扉が開いた！脱出口へ急げ！');}
+  }
+  return true;
+}
+function showFlash(m){flashMsg=m;flashTimer=100;}
+
+// ---- UPDATE ----
+function updatePlaying(){
+  gameTimer++;
+  camX=Math.max(0,Math.min(MAP_PX_W-CW,player.x-CW/2));
+  camY=Math.max(0,Math.min(MAP_PX_H-CH,player.y-CH/2));
+  let moved=false;
+  if(!player.hiding){
+    let dx=0,dy=0;
+    if(keys['ArrowLeft']||keys['a']||keys['A']) dx-=1;
+    if(keys['ArrowRight']||keys['d']||keys['D']) dx+=1;
+    if(keys['ArrowUp']||keys['w']||keys['W']) dy-=1;
+    if(keys['ArrowDown']||keys['s']||keys['S']) dy+=1;
+    if(dx&&dy){dx*=0.7071;dy*=0.7071;}
+    if(dx||dy){
+      moved=true;
+      if(canMoveTo(player.x+dx*player.speed,player.y)) player.x+=dx*player.speed;
+      if(canMoveTo(player.x,player.y+dy*player.speed)) player.y+=dy*player.speed;
+    }
+  }
+  player.x=Math.max(player.radius,Math.min(MAP_PX_W-player.radius,player.x));
+  player.y=Math.max(player.radius,Math.min(MAP_PX_H-player.radius,player.y));
+  if(moved){footstepTimer++;if(footstepTimer>=22){footstepTimer=0;playSE('footstep');}}
+  else footstepTimer=0;
+  const pc=Math.floor(player.x/TILE),pr=Math.floor(player.y/TILE);
+  if(map[pr]&&map[pr][pc]===T_KEY_R&&!hasRed){hasRed=true;map[pr][pc]=T_FLOOR;playSE('key_pickup');showFlash('赤い鍵を入手！');updateHUD();}
+  if(map[pr]&&map[pr][pc]===T_KEY_B&&!hasBlue){hasBlue=true;map[pr][pc]=T_FLOOR;playSE('key_pickup');showFlash('青い鍵を入手！');updateHUD();}
+  if(map[pr]&&map[pr][pc]===T_EXIT){clearTime=gameTimer;gameState='CLEAR';clearTimer=0;playSE('clear');stopBGM();return;}
+  if(player.hideCooldown>0) player.hideCooldown--;
+  if(flashTimer>0) flashTimer--;
+  player.nearHide=null;player.nearNote=false;player.nearPanel=false;player.nearDoor=null;
+  if(map[pr]&&map[pr][pc]===T_NOTE) player.nearNote=true;
+  if(map[pr]&&map[pr][pc]===T_CODE_PANEL) player.nearPanel=true;
+  for(let rr=pr-1;rr<=pr+1;rr++){
+    for(let cc=pc-1;cc<=pc+1;cc++){
+      if(rr<0||rr>=ROWS||cc<0||cc>=COLS) continue;
+      const t=map[rr][cc];
+      if(t===T_HIDE) player.nearHide=[cc,rr];
+      if(t===T_DOOR_R||t===T_DOOR_B||t===T_DOOR_CODE) player.nearDoor={c:cc,r:rr,t};
+    }
+  }
+  if(spacePressed){
+    if(player.nearNote){
+      const k=`${pc},${pr}`;
+      if(NOTES[k]){currentNote=NOTES[k];gameState='NOTE';}
+    } else if(player.nearPanel){
+      gameState='CODE_INPUT';codeInput='';
+    } else if(player.nearHide&&player.hideCooldown===0){
+      const wasHiding=player.hiding;
+      player.hiding=!player.hiding;
+      if(!player.hiding) player.hideCooldown=90;
+      else { oni.wanderPath=null; oni.path=[]; } // 隠れた瞬間に即ワンダー開始
+      playSE('hide');
+    }
+  }
+  if(oniSpotTimer>0) oniSpotTimer--;
+  updateOni();
+  const od=Math.hypot(oni.x-player.x,oni.y-player.y);
+  const oc2=Math.floor(oni.x/TILE),or2=Math.floor(oni.y/TILE);
+  const pc2=Math.floor(player.x/TILE),pr2=Math.floor(player.y/TILE);
+  const oniCanSee=!player.hiding&&hasLOS(oc2,or2,pc2,pr2);
+  updateChaseBGM(oniCanSee?od:Infinity);
+  if(od<TILE*8&&!player.hiding){
+    const cl=1-od/(TILE*8);
+    heartbeatTimer++;
+    if(heartbeatTimer>=Math.floor(105-cl*70)){heartbeatTimer=0;playSE('heartbeat');}
+    redFlash=Math.max(redFlash,cl*0.38);
+  } else heartbeatTimer=0;
+  redFlash*=0.91;
+  updateHUD();
+}
+
+// 壁越し視線チェック（タイル座標）
+function hasLOS(c1,r1,c2,r2){
+  const dx=c2-c1,dy=r2-r1;
+  const steps=Math.max(Math.abs(dx),Math.abs(dy))*3+1;
+  for(let i=1;i<steps;i++){
+    const c=Math.round(c1+dx*i/steps);
+    const r=Math.round(r1+dy*i/steps);
+    if(r<0||r>=ROWS||c<0||c>=COLS) return false;
+    const t=map[r][c];
+    if(t===T_WALL||t===T_DOOR_R||t===T_DOOR_B||t===T_DOOR_CODE) return false;
+  }
+  return true;
+}
+
+function updateOni(){
+  const pc=Math.floor(player.x/TILE),pr=Math.floor(player.y/TILE);
+  const oc=Math.floor(oni.x/TILE),or=Math.floor(oni.y/TILE);
+  const spd=player.speed;
+  function moveTo(tx,ty,s){
+    const ddx=tx-oni.x,ddy=ty-oni.y,d=Math.hypot(ddx,ddy);
+    if(d<s){oni.x=tx;oni.y=ty;return true;}
+    oni.x+=ddx/d*s;oni.y+=ddy/d*s;return false;
+  }
+
+  // LOSチェック（隠れていない場合のみ）
+  const canSeePlayer=!player.hiding&&hasLOS(oc,or,pc,pr);
+
+  if(player.hiding||!canSeePlayer){
+    // ワンダー or 最終確認位置へ向かう
+    if(!oni.wanderPath||oni.wanderPath.length===0){
+      let best=null,bestScore=-1;
+      const lpx=oni.lastKnownPC||pc,lpy=oni.lastKnownPR||pr;
+      for(let t=0;t<200;t++){
+        const rc=1+Math.floor(Math.random()*(COLS-2));
+        const rr=1+Math.floor(Math.random()*(ROWS-2));
+        if(!oniWalkable(rc,rr)) continue;
+        const dPlayer=Math.hypot(rc-lpx,rr-lpy);
+        const dOni=Math.hypot(rc-oc,rr-or);
+        const score=(player.hiding?dPlayer*3:dPlayer*0.5)+dOni*(player.hiding?1.0:0.2);
+        if(score>bestScore&&(player.hiding?dPlayer>5&&dOni>2:true)){best=[rc,rr];bestScore=score;}
+      }
+      if(best) oni.wanderPath=bfs(oc,or,best[0],best[1]);
+      else oni.wanderPath=null;
+    }
+    if(oni.wanderPath&&oni.wanderPath.length>0){
+      const[nc,nr]=oni.wanderPath[0];
+      if(moveTo(nc*TILE+20,nr*TILE+20,spd*(player.hiding?1.5:1.0))) oni.wanderPath.shift();
+    }
+  } else {
+    // 追跡モード（LOS確認済み）
+    // 初遭遇演出
+    if(!oni.hasSpotted){
+      oni.hasSpotted=true;
+      oniSpotTimer=110;
+      playSpotStinger();
+    }
+    oni.lastKnownPC=pc;oni.lastKnownPR=pr;
+    oni.wanderPath=null;
+    oni.pathTimer++;
+    if(oni.pathTimer>=28){oni.pathTimer=0;oni.path=bfs(oc,or,pc,pr);}
+    if(oniSpotTimer<=0){
+      if(oni.path.length>0){
+        const[nc,nr]=oni.path[0];
+        if(moveTo(nc*TILE+20,nr*TILE+20,spd)) oni.path.shift();
+      }
+    }
+    if(Math.hypot(oni.x-player.x,oni.y-player.y)<TILE*0.65){
+      gameState='GAMEOVER';goTimer=0;playSE('caught');
+      if(chaseStopTimer){clearTimeout(chaseStopTimer);chaseStopTimer=null;}
+      stopBGM();
+    }
+  }
+}
+
+function updateCodeInput(){
+  if(numPressed&&codeInput.length<3){codeInput+=numPressed;playSE('panel_beep');}
+  if(keys['Backspace']&&codeInput.length>0) codeInput=codeInput.slice(0,-1);
+  if(enterPressed){
+    if(codeInput==='426'){
+      codeUnlocked=true;gameState='PLAYING';
+      map[4][35]=T_DOOR_OPEN;playSE('code_ok');showFlash('暗号解錠！上層への扉が開いた！');updateHUD();
+    } else {playSE('code_bad');codeInput='';}
+  }
+  if(escPressed) gameState='PLAYING';
+}
+
+function updateHUD(){
+  const pc=Math.floor(player.x/TILE),pr=Math.floor(player.y/TILE);
+  let room='一階（スタート）';
+  if(pr>=14&&pr<=20) room='中間フロア';
+  if(pr>=5&&pr<=12) room='上層ホール';
+  if(pr>=1&&pr<=3) room='脱出口エリア';
+  document.getElementById('roomName').textContent=room;
+  document.getElementById('kRed').className='keyDot '+(hasRed?'red':'dim');
+  document.getElementById('kBlue').className='keyDot '+(hasBlue?'blue':'dim');
+  const cs=document.getElementById('codeStatus');
+  cs.textContent=codeUnlocked?'暗号: 解錠済み':'暗号: ???';
+  cs.className=codeUnlocked?'unlocked':'';
+  const s=Math.floor(gameTimer/60);
+  document.getElementById('timer').textContent=Math.floor(s/60)+':'+String(s%60).padStart(2,'0');
+}
+
+// ---- ゾーンカラー ----
+function zoneColor(c,r){
+  if(r>=13) return {wall:'#1a1010',brick:'#221214',mortar:'#0a0808',top:'#2e1c1c',right:'#1e1212'};
+  if(r>=5&&r<=11) return {wall:'#0f0f18',brick:'#14142a',mortar:'#0808122',top:'#22223a',right:'#181830'};
+  if(r<=3&&c<=21) return {wall:'#0d1018',brick:'#121828',mortar:'#080c14',top:'#1e2430',right:'#161c28'};
+  return {wall:'#0a1410',brick:'#10201a',mortar:'#060e0a',top:'#183028',right:'#102018'};
+}
+// 疑似ランダム（タイル位置ベース・決定論的）
+function tileSeed(c,r,n){return((c*31+r*17+n*53)%97)/97;}
+
+// ---- DRAW TILES ----
+function drawWall(c,r){
+  const x=c*TILE,y=r*TILE;
+  const z=zoneColor(c,r);
+  ctx.fillStyle=z.wall;ctx.fillRect(x,y,TILE,TILE);
+
+  // レンガ模様（高さ9px、オフセット交互）
+  const bH=9;
+  for(let by=0;by<TILE;by+=bH){
+    const rowI=Math.floor(by/bH),off=((r*(Math.ceil(TILE/bH))+rowI)%2===0)?0:TILE/2;
+    // モルタル線（横）
+    ctx.fillStyle='rgba(0,0,0,0.6)';ctx.fillRect(x,y+by,TILE,1);
+    // レンガ本体（疑似乱数で微妙に明暗変化）
+    const vari=tileSeed(c,r,rowI+by)*0.06-0.03;
+    const br=parseInt(z.brick.slice(1,3),16),bg2=parseInt(z.brick.slice(3,5),16),bb=parseInt(z.brick.slice(5,7),16);
+    ctx.fillStyle=`rgb(${Math.floor(br+vari*255)},${Math.floor(bg2+vari*255)},${Math.floor(bb+vari*255)})`;
+    ctx.fillRect(x+off+1,y+by+1,TILE/2-2,bH-2);
+    ctx.fillRect(x+off-TILE/2+1,y+by+1,TILE/2-2,bH-2);
+    // 縦目地
+    ctx.fillStyle='rgba(0,0,0,0.5)';
+    ctx.fillRect(x+off,y+by,1,bH);
+    ctx.fillRect(x+off+TILE/2,y+by,1,bH);
+    // レンガのハイライト（上辺）
+    ctx.fillStyle='rgba(255,255,255,0.04)';
+    ctx.fillRect(x+off+1,y+by+1,TILE/2-2,1);
+  }
+  // ひび割れ（一部タイルのみ）
+  if(tileSeed(c,r,7)<0.18){
+    const cx2=x+Math.floor(tileSeed(c,r,8)*TILE);
+    const cy2=y+Math.floor(tileSeed(c,r,9)*TILE*0.5)+4;
+    ctx.strokeStyle='rgba(0,0,0,0.35)';ctx.lineWidth=0.5;
+    ctx.beginPath();ctx.moveTo(cx2,cy2);
+    ctx.lineTo(cx2+tileSeed(c,r,10)*8-4,cy2+tileSeed(c,r,11)*10+6);ctx.stroke();
+  }
+  // 3D南面（床が下にある場合）
+  if(r+1<ROWS&&map[r+1][c]!==T_WALL){
+    const fg=ctx.createLinearGradient(x,y+TILE-8,x,y+TILE);
+    fg.addColorStop(0,z.top);fg.addColorStop(1,'rgba(0,0,0,0.8)');
+    ctx.fillStyle=fg;ctx.fillRect(x,y+TILE-8,TILE,8);
+    // 上面のタイル模様
+    ctx.fillStyle='rgba(255,255,255,0.04)';
+    for(let tx=0;tx<TILE;tx+=8) ctx.fillRect(x+tx,y+TILE-8,7,7);
+  }
+  // 3D右面
+  if(c+1<COLS&&map[r][c+1]!==T_WALL){
+    const rg=ctx.createLinearGradient(x+TILE-6,y,x+TILE,y);
+    rg.addColorStop(0,z.right);rg.addColorStop(1,'rgba(0,0,0,0.7)');
+    ctx.fillStyle=rg;ctx.fillRect(x+TILE-6,y,6,TILE);
+  }
+  // 苔・染み（ランダム）
+  if(tileSeed(c,r,3)<0.12){
+    ctx.fillStyle='rgba(0,40,0,0.12)';
+    ctx.fillRect(x+Math.floor(tileSeed(c,r,4)*20),y+Math.floor(tileSeed(c,r,5)*30),
+                 Math.floor(tileSeed(c,r,6)*12)+4,Math.floor(tileSeed(c,r,12)*8)+3);
+  }
+}
+
+function drawFloor(c,r){
+  const x=c*TILE,y=r*TILE;
+  // ゾーン別フロアカラー
+  let baseA,baseB;
+  if(r>=13){baseA='#1e1208';baseB='#221408';}
+  else if(r>=5&&r<=11){baseA='#141018';baseB='#18141e';}
+  else if(r<=3&&c<=21){baseA='#101420';baseB='#14182a';}
+  else{baseA='#0e160e';baseB='#121a12';}
+
+  // 床板（1タイルに2枚）
+  for(let p=0;p<2;p++){
+    const py=y+p*20;
+    // 板ごとに微妙に色変化
+    const vari=tileSeed(c,r*2+p,0)*0.08-0.04;
+    const bA=baseA,bB=baseB;
+    // 交互パターン + ランダム変化
+    const col=(Math.floor(c/3)+Math.floor(r/1)+p)%2===0?bA:bB;
+    const pg=ctx.createLinearGradient(x,py,x+TILE,py+20);
+    pg.addColorStop(0,col);
+    const adj=vari>0?'rgba(255,255,255,0.04)':'rgba(0,0,0,0.04)';
+    pg.addColorStop(0.5,col);
+    pg.addColorStop(1,col);
+    ctx.fillStyle=pg;ctx.fillRect(x,py,TILE,20);
+    // 木目線（横）
+    ctx.strokeStyle='rgba(0,0,0,0.25)';ctx.lineWidth=0.5;
+    for(let g=4;g<20;g+=7){
+      ctx.beginPath();ctx.moveTo(x+2,py+g);ctx.lineTo(x+TILE-2,py+g+tileSeed(c,r*4+p+g,1)*2-1);ctx.stroke();
+    }
+    // 板の境目
+    ctx.fillStyle='rgba(0,0,0,0.45)';ctx.fillRect(x,py+19,TILE,1);
+    // 板右端の継ぎ目（数タイルごと）
+    if((c+p)%3===0){ctx.fillStyle='rgba(0,0,0,0.3)';ctx.fillRect(x,py,1,20);}
+    // 木の節（まれに）
+    if(tileSeed(c,r*2+p,13)<0.08){
+      const kx=x+8+Math.floor(tileSeed(c,r*2+p,14)*24);
+      const ky=py+5+Math.floor(tileSeed(c,r*2+p,15)*10);
+      ctx.fillStyle='rgba(0,0,0,0.15)';
+      ctx.beginPath();ctx.ellipse(kx,ky,4,3,0.3,0,Math.PI*2);ctx.fill();
+    }
+  }
+  // 壁からの落ち影
+  if(r>0&&map[r-1][c]===T_WALL){
+    const sg=ctx.createLinearGradient(x,y,x,y+16);
+    sg.addColorStop(0,'rgba(0,0,0,0.6)');sg.addColorStop(1,'rgba(0,0,0,0)');
+    ctx.fillStyle=sg;ctx.fillRect(x,y,TILE,16);
+  }
+  if(c>0&&map[r][c-1]===T_WALL){
+    const sg=ctx.createLinearGradient(x,y,x+13,y);
+    sg.addColorStop(0,'rgba(0,0,0,0.45)');sg.addColorStop(1,'rgba(0,0,0,0)');
+    ctx.fillStyle=sg;ctx.fillRect(x,y,13,TILE);
+  }
+}
+function drawDoorLocked(c,r,col){
+  const x=c*TILE,y=r*TILE;
+  const isRed=col==='red';
+  // 木目グラデーション（扉本体）
+  const dg=ctx.createLinearGradient(x,y,x+TILE,y+TILE);
+  dg.addColorStop(0,isRed?'#8a3a1a':'#1e3090');
+  dg.addColorStop(0.4,isRed?'#6a2a12':'#162068');
+  dg.addColorStop(0.7,isRed?'#7a3418':'#1a2878');
+  dg.addColorStop(1,isRed?'#5a2010':'#0e1850');
+  ctx.fillStyle=dg;ctx.fillRect(x,y,TILE,TILE);
+  // 木目線（縦）
+  ctx.strokeStyle=isRed?'rgba(0,0,0,0.2)':'rgba(0,0,50,0.25)';ctx.lineWidth=0.8;
+  for(let i=0;i<5;i++){
+    const wx=x+4+i*7+tileSeed(c,r,i)*3;
+    ctx.beginPath();ctx.moveTo(wx,y);ctx.lineTo(wx+tileSeed(c,r,i+5)*4-2,y+TILE);ctx.stroke();
+  }
+  // 3Dフレーム（明るい上と左、暗い下と右）
+  ctx.fillStyle=isRed?'#c06040':'#4868cc';
+  ctx.fillRect(x,y,TILE,4);ctx.fillRect(x,y,4,TILE);
+  ctx.fillStyle=isRed?'#2a0c04':'#080c2a';
+  ctx.fillRect(x,y+TILE-4,TILE,4);ctx.fillRect(x+TILE-4,y,4,TILE);
+  // 内側パネル（凹んだ感じ）
+  ctx.fillStyle=isRed?'rgba(0,0,0,0.2)':'rgba(0,0,0,0.25)';
+  ctx.fillRect(x+6,y+6,TILE-12,TILE-12);
+  ctx.strokeStyle=isRed?'rgba(180,80,40,0.5)':'rgba(40,80,180,0.5)';ctx.lineWidth=1;
+  ctx.strokeRect(x+6,y+6,TILE-12,TILE-12);
+  // 蝶番（上と下）
+  ctx.fillStyle='#888866';
+  ctx.fillRect(x+1,y+5,3,8);ctx.fillRect(x+1,y+TILE-13,3,8);
+  // 南京錠本体
+  const lx=x+TILE/2,ly=y+TILE/2+3;
+  const lg=ctx.createRadialGradient(lx-2,ly-2,1,lx,ly,8);
+  lg.addColorStop(0,'#e8b830');lg.addColorStop(1,'#9a6c0a');
+  ctx.fillStyle=lg;ctx.fillRect(lx-7,ly-3,14,11);
+  ctx.strokeStyle='#6a4808';ctx.lineWidth=1;ctx.strokeRect(lx-7,ly-3,14,11);
+  // 鍵穴
+  ctx.fillStyle='rgba(0,0,0,0.7)';
+  ctx.beginPath();ctx.arc(lx,ly+2,3,0,Math.PI*2);ctx.fill();
+  ctx.fillRect(lx-1.5,ly+2,3,5);
+  // シャックル（アーチ）
+  ctx.strokeStyle='#c8a818';ctx.lineWidth=3.5;
+  ctx.beginPath();ctx.arc(lx,ly-3,6,Math.PI,0);ctx.stroke();
+  ctx.strokeStyle='#e8c830';ctx.lineWidth=1.5;
+  ctx.beginPath();ctx.arc(lx,ly-3,6,Math.PI,-0.1);ctx.stroke();
+}
+function drawDoorOpen(c,r){
+  const x=c*TILE,y=r*TILE;
+  ctx.fillStyle='#0a0806';ctx.fillRect(x,y,TILE,TILE);
+  ctx.fillStyle='#1e1208';ctx.fillRect(x,y,3,TILE);ctx.fillRect(x+TILE-3,y,3,TILE);
+}
+function drawKey(c,r,col){
+  drawFloor(c,r);
+  const x=c*TILE+20,y=r*TILE+20;
+  const pulse=0.8+0.2*Math.sin(gameTimer*0.09);
+  ctx.save();ctx.shadowColor=col==='red'?'#ff3300':'#3366ff';ctx.shadowBlur=10*pulse;
+  ctx.fillStyle=col==='red'?'#cc2200':'#2244cc';
+  ctx.beginPath();ctx.arc(x-5,y,7,0,Math.PI*2);ctx.fill();
+  ctx.strokeStyle=col==='red'?'#ff6644':'#6688ff';ctx.lineWidth=1.5;ctx.stroke();
+  ctx.fillStyle=col==='red'?'#440a00':'#081040';
+  ctx.beginPath();ctx.arc(x-5,y,3,0,Math.PI*2);ctx.fill();
+  ctx.fillStyle=col==='red'?'#cc2200':'#2244cc';
+  ctx.fillRect(x-1,y-2,13,5);ctx.fillRect(x+5,y+3,4,3);ctx.fillRect(x+9,y+3,3,3);
+  ctx.restore();
+}
+function drawExit(c,r){
+  const x=c*TILE,y=r*TILE;
+  const pulse=0.5+0.5*Math.sin(gameTimer*0.06);
+  ctx.fillStyle='rgb(0,'+Math.floor(70+60*pulse)+','+Math.floor(30+30*pulse)+')';
+  ctx.fillRect(x,y,TILE,TILE);
+  ctx.save();ctx.shadowColor='#00ff80';ctx.shadowBlur=18*pulse;
+  ctx.strokeStyle='rgba(0,255,128,'+(0.5+0.4*pulse)+')';ctx.lineWidth=2;
+  ctx.strokeRect(x+4,y+4,TILE-8,TILE-8);
+  ctx.translate(x+TILE/2,y+TILE/2);ctx.rotate(gameTimer*0.02);
+  ctx.strokeStyle='rgba(0,255,128,'+(0.18+0.1*pulse)+')';ctx.lineWidth=1;
+  for(let i=0;i<4;i++){ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(0,-16);ctx.stroke();ctx.rotate(Math.PI/2);}
+  ctx.restore();
+  ctx.fillStyle='rgba(0,255,128,'+(0.7+0.3*pulse)+')';
+  ctx.font='bold 8px monospace';ctx.textAlign='center';ctx.textBaseline='middle';
+  ctx.fillText('EXIT',x+TILE/2,y+TILE/2);
+}
+function drawHide(c,r){
+  const x=c*TILE,y=r*TILE,bx=x+2,by=y+7,bw=TILE-4,bh=TILE-9;
+  // 天面（3D上面）
+  const tg=ctx.createLinearGradient(bx,by-7,bx,by);
+  tg.addColorStop(0,'#5a4028');tg.addColorStop(1,'#3a2818');
+  ctx.fillStyle=tg;
+  ctx.beginPath();ctx.moveTo(bx,by);ctx.lineTo(bx+bw,by);
+  ctx.lineTo(bx+bw-5,by-7);ctx.lineTo(bx+5,by-7);ctx.closePath();ctx.fill();
+  ctx.strokeStyle='#7a5838';ctx.lineWidth=1;ctx.stroke();
+  // 天面の木目
+  ctx.strokeStyle='rgba(0,0,0,0.2)';ctx.lineWidth=0.5;
+  for(let i=0;i<4;i++){
+    ctx.beginPath();ctx.moveTo(bx+5+i*8,by-7);ctx.lineTo(bx+i*8,by);ctx.stroke();
+  }
+  // 右側面（3D側面）
+  const sg=ctx.createLinearGradient(bx+bw-5,by,bx+bw,by);
+  sg.addColorStop(0,'#2a1a0a');sg.addColorStop(1,'#180e04');
+  ctx.fillStyle=sg;
+  ctx.beginPath();ctx.moveTo(bx+bw,by);ctx.lineTo(bx+bw-5,by-7);
+  ctx.lineTo(bx+bw-5,by-7+bh);ctx.lineTo(bx+bw,by+bh);ctx.closePath();ctx.fill();
+  // 前面（グラデーション木目）
+  const fg=ctx.createLinearGradient(bx,by,bx+bw,by+bh);
+  fg.addColorStop(0,'#4a3020');fg.addColorStop(0.3,'#5c3c28');
+  fg.addColorStop(0.6,'#4a3020');fg.addColorStop(1,'#382414');
+  ctx.fillStyle=fg;ctx.fillRect(bx,by,bw,bh);
+  // 縦木目線
+  ctx.strokeStyle='rgba(0,0,0,0.15)';ctx.lineWidth=0.7;
+  for(let i=0;i<4;i++){
+    ctx.beginPath();ctx.moveTo(bx+5+i*9,by);ctx.lineTo(bx+4+i*9+tileSeed(c,r,i)*3,by+bh);ctx.stroke();
+  }
+  // フレーム
+  ctx.strokeStyle='#7a5030';ctx.lineWidth=1.5;ctx.strokeRect(bx,by,bw,bh);
+  // 上段・下段仕切り
+  const mid=by+bh/2;
+  ctx.strokeStyle='#6a4028';ctx.lineWidth=1;
+  ctx.beginPath();ctx.moveTo(bx+2,mid);ctx.lineTo(bx+bw-2,mid);ctx.stroke();
+  // 上段内枠
+  ctx.strokeStyle='rgba(100,60,20,0.4)';ctx.lineWidth=0.8;
+  ctx.strokeRect(bx+3,by+3,bw-6,mid-by-4);
+  ctx.strokeRect(bx+3,mid+2,bw-6,bh-mid+by-4);
+  // 取っ手（金属感）
+  function handle(hy){
+    const hg=ctx.createLinearGradient(bx+bw/2-5,hy,bx+bw/2+5,hy+4);
+    hg.addColorStop(0,'#d0a040');hg.addColorStop(0.5,'#a07020');hg.addColorStop(1,'#c09030');
+    ctx.fillStyle=hg;
+    ctx.beginPath();ctx.ellipse(bx+bw/2,hy+2,6,3,0,0,Math.PI*2);ctx.fill();
+    ctx.strokeStyle='#806010';ctx.lineWidth=0.5;ctx.stroke();
+  }
+  handle(by+bh*0.22);handle(by+bh*0.65);
+}
+function drawNote(c,r){
+  drawFloor(c,r);
+  const x=c*TILE+20,y=r*TILE+20;
+  ctx.save();ctx.translate(x,y);ctx.rotate(0.12);
+  ctx.fillStyle='#e8e0c8';ctx.fillRect(-10,-13,20,26);
+  ctx.strokeStyle='#9a9080';ctx.lineWidth=0.5;
+  for(let i=-5;i<=6;i+=4){ctx.beginPath();ctx.moveTo(-8,i);ctx.lineTo(8,i);ctx.stroke();}
+  ctx.restore();
+}
+function drawCodePanel(c,r){
+  drawFloor(c,r);
+  const x=c*TILE,y=r*TILE,bx=x+5,by=y+5,bw=TILE-10,bh=TILE-10;
+  ctx.fillStyle='#1a2030';ctx.fillRect(bx,by,bw,bh);
+  ctx.strokeStyle='#334455';ctx.lineWidth=1.5;ctx.strokeRect(bx,by,bw,bh);
+  const lp=0.5+0.5*Math.sin(gameTimer*0.12);
+  ctx.fillStyle=codeUnlocked?'#22cc44':'rgba(0,'+(Math.floor(150+105*lp))+',80,1)';
+  ctx.save();ctx.shadowColor=codeUnlocked?'#22cc44':'#00ff80';ctx.shadowBlur=8*lp;
+  ctx.beginPath();ctx.arc(bx+bw/2,by+6,3,0,Math.PI*2);ctx.fill();ctx.restore();
+  ctx.fillStyle='#445566';ctx.font='7px monospace';ctx.textAlign='center';ctx.textBaseline='middle';
+  ctx.fillText('CODE',bx+bw/2,by+bh/2+4);
+}
+
+// ---- DRAW CHARS ----
+function drawPlayer(){
+  const x=player.x,y=player.y,al=player.hiding?0.22:1;
+  ctx.save();ctx.globalAlpha=al;
+  ctx.fillStyle='rgba(0,0,0,0.3)';ctx.beginPath();ctx.ellipse(x+1,y+15,11,4,0,0,Math.PI*2);ctx.fill();
+  ctx.fillStyle='#1a3090';
+  ctx.beginPath();ctx.ellipse(x-4,y+13,4,6,0.15,0,Math.PI*2);ctx.fill();
+  ctx.beginPath();ctx.ellipse(x+4,y+13,4,6,-0.15,0,Math.PI*2);ctx.fill();
+  const bg=ctx.createLinearGradient(x-9,y,x+9,y);
+  bg.addColorStop(0,'#2a4ab8');bg.addColorStop(0.4,'#3355cc');bg.addColorStop(1,'#1a3090');
+  ctx.fillStyle=bg;ctx.beginPath();ctx.ellipse(x,y+3,9,11,0,0,Math.PI*2);ctx.fill();
+  ctx.fillStyle='#fff';
+  ctx.beginPath();ctx.moveTo(x-5,y-4);ctx.lineTo(x,y-1);ctx.lineTo(x+5,y-4);ctx.lineTo(x+3,y-8);ctx.lineTo(x-3,y-8);ctx.closePath();ctx.fill();
+  ctx.fillStyle='#f0d0b0';ctx.beginPath();ctx.ellipse(x,y-8,4,3,0,0,Math.PI*2);ctx.fill();
+  const hg=ctx.createRadialGradient(x-3,y-14,2,x,y-11,9);
+  hg.addColorStop(0,'#fce0c0');hg.addColorStop(1,'#e8c8a0');
+  ctx.fillStyle=hg;ctx.beginPath();ctx.arc(x,y-11,9,0,Math.PI*2);ctx.fill();
+  ctx.fillStyle='#1a0a00';ctx.beginPath();ctx.arc(x,y-15,9,Math.PI,0);ctx.fill();
+  ctx.fillStyle='#220e02';
+  ctx.beginPath();ctx.ellipse(x-9,y-12,3.5,7,-0.2,0,Math.PI*2);ctx.fill();
+  ctx.beginPath();ctx.ellipse(x+9,y-12,3.5,7,0.2,0,Math.PI*2);ctx.fill();
+  ctx.fillStyle='#1a0a00';ctx.beginPath();ctx.ellipse(x,y-19,8,3,0,0,Math.PI);ctx.fill();
+  ctx.fillStyle='#111';
+  ctx.beginPath();ctx.ellipse(x-3.5,y-11,3,2.5,0,0,Math.PI*2);ctx.fill();
+  ctx.beginPath();ctx.ellipse(x+3.5,y-11,3,2.5,0,0,Math.PI*2);ctx.fill();
+  ctx.fillStyle='#fff';
+  ctx.beginPath();ctx.arc(x-2.5,y-12,1.2,0,Math.PI*2);ctx.fill();
+  ctx.beginPath();ctx.arc(x+4.5,y-12,1.2,0,Math.PI*2);ctx.fill();
+  ctx.globalAlpha=al;ctx.fillStyle='rgba(255,255,255,0.85)';
+  ctx.font='10px sans-serif';ctx.textAlign='center';ctx.textBaseline='bottom';
+  ctx.fillText('ゆづき',x,y-23);
+  if(player.hiding){
+    ctx.globalAlpha=0.9;ctx.fillStyle='rgba(160,200,255,0.95)';
+    ctx.font='bold 10px sans-serif';ctx.fillText('（隠中）',x,y-33);
+  }
+  ctx.restore();
+}
+function drawOni(){
+  const x=oni.x,y=oni.y;
+  const d=Math.hypot(Math.floor(x/TILE)-Math.floor(player.x/TILE),Math.floor(y/TILE)-Math.floor(player.y/TILE));
+  const light=Math.max(0,Math.min(1,1-d/7));
+  if(light<0.08) return;
+  const near=Math.max(0,1-d/5);
+  const chasing=!player.hiding&&near>0.3;
+  // 歩行アニメ用オフセット
+  const walk=Math.sin(gameTimer*0.18)*3;
+  const walkL=Math.sin(gameTimer*0.18+Math.PI)*3;
+  ctx.save();ctx.globalAlpha=Math.max(0.08,light);
+
+  // -------- オーラ --------
+  ctx.save();
+  const auraR=chasing?50:35;
+  const auraCol=chasing?`rgba(180,0,0,${near*0.18})`:`rgba(20,40,200,${near*0.15})`;
+  const aura=ctx.createRadialGradient(x,y-10,4,x,y-10,auraR);
+  aura.addColorStop(0,auraCol);aura.addColorStop(1,'rgba(0,0,0,0)');
+  ctx.fillStyle=aura;ctx.beginPath();ctx.arc(x,y-10,auraR,0,Math.PI*2);ctx.fill();
+  if(chasing){// 追跡時：揺らぐ赤いオーラリング
+    ctx.strokeStyle=`rgba(220,30,30,${near*0.5})`;ctx.lineWidth=2.5;
+    ctx.setLineDash([4,4]);ctx.lineDashOffset=gameTimer*0.5;
+    ctx.beginPath();ctx.arc(x,y-8,28+Math.sin(gameTimer*0.1)*3,0,Math.PI*2);ctx.stroke();
+    ctx.setLineDash([]);
+  }
+  ctx.restore();
+
+  // -------- 影 --------
+  ctx.fillStyle='rgba(0,0,20,0.5)';
+  ctx.beginPath();ctx.ellipse(x+2,y+26,22+Math.abs(walk)*0.5,6,0,0,Math.PI*2);ctx.fill();
+
+  // -------- 足（歩行アニメ付き） --------
+  const footC='#1428a0';
+  // 左足
+  ctx.fillStyle=footC;
+  ctx.beginPath();
+  ctx.ellipse(x-9,y+28+walk,7,9,walk*0.06,0,Math.PI*2);ctx.fill();
+  // 左足の爪先
+  ctx.fillStyle='#0a1870';
+  ctx.beginPath();ctx.ellipse(x-12,y+36+walk,5,3.5,0.3,0,Math.PI*2);ctx.fill();
+  // 右足
+  ctx.fillStyle=footC;
+  ctx.beginPath();
+  ctx.ellipse(x+9,y+28+walkL,7,9,walkL*0.06,0,Math.PI*2);ctx.fill();
+  ctx.fillStyle='#0a1870';
+  ctx.beginPath();ctx.ellipse(x+12,y+36+walkL,5,3.5,-0.3,0,Math.PI*2);ctx.fill();
+
+  // -------- 胴体 --------
+  // 下半身
+  const bodyLo=ctx.createLinearGradient(x-16,y+5,x+16,y+26);
+  bodyLo.addColorStop(0,'#2a3cc0');bodyLo.addColorStop(1,'#101888');
+  ctx.fillStyle=bodyLo;
+  ctx.beginPath();
+  ctx.moveTo(x-16,y+6);
+  ctx.bezierCurveTo(x-20,y+12,x-18,y+28,x-8,y+30);
+  ctx.lineTo(x+8,y+30);
+  ctx.bezierCurveTo(x+18,y+28,x+20,y+12,x+16,y+6);
+  ctx.closePath();ctx.fill();
+
+  // -------- 腕 --------
+  // 腕のアニメオフセット
+  const armSwL=chasing?Math.sin(gameTimer*0.2)*6:walk*0.8;
+  const armSwR=chasing?Math.sin(gameTimer*0.2+Math.PI)*6:walkL*0.8;
+
+  // 左腕
+  ctx.fillStyle='#1e30b8';
+  ctx.beginPath();
+  ctx.moveTo(x-14,y+2);
+  ctx.bezierCurveTo(x-26,y+4+armSwL,x-30,y+18+armSwL,x-24,y+30+armSwL);
+  ctx.bezierCurveTo(x-20,y+34+armSwL,x-16,y+32+armSwL,x-14,y+28+armSwL);
+  ctx.bezierCurveTo(x-20,y+18,x-18,y+8,x-10,y+4);
+  ctx.closePath();ctx.fill();
+  // 左手
+  ctx.fillStyle='#1428a8';
+  ctx.beginPath();ctx.ellipse(x-20,y+32+armSwL,6,5,-0.3,0,Math.PI*2);ctx.fill();
+  // 左爪（3本）
+  ctx.fillStyle='#06082a';
+  for(let i=0;i<3;i++){
+    const cx2=x-24+i*4,cy2=y+36+armSwL;
+    ctx.beginPath();ctx.moveTo(cx2,cy2);ctx.lineTo(cx2-2,cy2+7);ctx.lineTo(cx2+2,cy2+7);ctx.lineTo(cx2+3,cy2);ctx.closePath();ctx.fill();
+  }
+
+  // 右腕
+  ctx.fillStyle='#1e30b8';
+  ctx.beginPath();
+  ctx.moveTo(x+14,y+2);
+  ctx.bezierCurveTo(x+26,y+4+armSwR,x+30,y+18+armSwR,x+24,y+30+armSwR);
+  ctx.bezierCurveTo(x+20,y+34+armSwR,x+16,y+32+armSwR,x+14,y+28+armSwR);
+  ctx.bezierCurveTo(x+20,y+18,x+18,y+8,x+10,y+4);
+  ctx.closePath();ctx.fill();
+  // 右手
+  ctx.fillStyle='#1428a8';
+  ctx.beginPath();ctx.ellipse(x+20,y+32+armSwR,6,5,0.3,0,Math.PI*2);ctx.fill();
+  // 右爪
+  ctx.fillStyle='#06082a';
+  for(let i=0;i<3;i++){
+    const cx2=x+16+i*4,cy2=y+36+armSwR;
+    ctx.beginPath();ctx.moveTo(cx2,cy2);ctx.lineTo(cx2-2,cy2+7);ctx.lineTo(cx2+2,cy2+7);ctx.lineTo(cx2+3,cy2);ctx.closePath();ctx.fill();
+  }
+
+  // -------- 頭部（本家青鬼：でかい丸い頭） --------
+  // 頭の影（奥行き）
+  ctx.fillStyle='#0c1480';
+  ctx.beginPath();ctx.ellipse(x+3,y-14,22,24,0,0,Math.PI*2);ctx.fill();
+  // 頭本体
+  const headG=ctx.createRadialGradient(x-6,y-22,3,x,y-14,22);
+  headG.addColorStop(0,'#6070f0');
+  headG.addColorStop(0.35,'#3d52d8');
+  headG.addColorStop(0.75,'#1e2eb8');
+  headG.addColorStop(1,'#0a1080');
+  ctx.fillStyle=headG;
+  ctx.beginPath();ctx.ellipse(x,y-14,21,23,0,0,Math.PI*2);ctx.fill();
+  // 頭の輪郭（不気味さ）
+  ctx.save();
+  ctx.shadowColor=chasing?'rgba(180,0,0,0.6)':'rgba(30,60,200,0.4)';
+  ctx.shadowBlur=chasing?18:8;
+  ctx.strokeStyle=chasing?'rgba(150,20,20,0.5)':'rgba(40,70,180,0.35)';
+  ctx.lineWidth=2;
+  ctx.beginPath();ctx.ellipse(x,y-14,21,23,0,0,Math.PI*2);ctx.stroke();
+  ctx.restore();
+
+  // -------- 角（本家：頭頂から2本） --------
+  function horn(bx,by,tip_dx,tip_dy){
+    // 影
+    ctx.fillStyle='#050840';
+    ctx.beginPath();ctx.moveTo(bx+2,by);ctx.quadraticCurveTo(bx+tip_dx+3,by+tip_dy,bx+tip_dx+2,by+tip_dy-2);
+    ctx.lineTo(bx+tip_dx,by+tip_dy-2);ctx.quadraticCurveTo(bx+tip_dx-1,by+tip_dy,bx-4,by);ctx.closePath();ctx.fill();
+    // 本体
+    const hgr=ctx.createLinearGradient(bx,by,bx+tip_dx,by+tip_dy);
+    hgr.addColorStop(0,'#2a3ccc');hgr.addColorStop(0.6,'#1020a0');hgr.addColorStop(1,'#060c60');
+    ctx.fillStyle=hgr;
+    ctx.beginPath();ctx.moveTo(bx,by);ctx.quadraticCurveTo(bx+tip_dx,by+tip_dy,bx+tip_dx-2,by+tip_dy-1);
+    ctx.quadraticCurveTo(bx+tip_dx-3,by+tip_dy,bx-5,by);ctx.closePath();ctx.fill();
+    // ハイライト
+    ctx.strokeStyle='rgba(100,130,240,0.4)';ctx.lineWidth=1;
+    ctx.beginPath();ctx.moveTo(bx-1,by);ctx.quadraticCurveTo(bx+tip_dx-2,by+tip_dy,bx+tip_dx-2,by+tip_dy);ctx.stroke();
+  }
+  horn(x-10,y-34,  -8,-24); // 左角
+  horn(x+6, y-34,   8,-24); // 右角
+
+  // -------- 眉毛（Vの字、怒り顔） --------
+  ctx.save();
+  ctx.strokeStyle='#020618';ctx.lineWidth=3;ctx.lineCap='round';
+  ctx.beginPath();ctx.moveTo(x-17,y-27);ctx.lineTo(x-6,y-22);ctx.stroke();
+  ctx.beginPath();ctx.moveTo(x+17,y-27);ctx.lineTo(x+6,y-22);ctx.stroke();
+  ctx.restore();
+
+  // -------- 目（本家：白目が大きく真ん丸） --------
+  // 目の窪み
+  ctx.fillStyle='#06091c';
+  ctx.beginPath();ctx.ellipse(x-8,y-18,9,8,0,0,Math.PI*2);ctx.fill();
+  ctx.beginPath();ctx.ellipse(x+8,y-18,9,8,0,0,Math.PI*2);ctx.fill();
+  // 白目
+  ctx.fillStyle='#f0eee8';
+  ctx.beginPath();ctx.ellipse(x-8,y-18,7,6.5,0,0,Math.PI*2);ctx.fill();
+  ctx.beginPath();ctx.ellipse(x+8,y-18,7,6.5,0,0,Math.PI*2);ctx.fill();
+  // 虹彩（黒に近い濃いグレー）
+  ctx.fillStyle='#0a0a10';
+  ctx.beginPath();ctx.ellipse(x-8,y-18,4,4,0,0,Math.PI*2);ctx.fill();
+  ctx.beginPath();ctx.ellipse(x+8,y-18,4,4,0,0,Math.PI*2);ctx.fill();
+  // 瞳孔（艶のある黒）
+  ctx.fillStyle='#000005';
+  ctx.beginPath();ctx.ellipse(x-8,y-18,2.2,2.2,0,0,Math.PI*2);ctx.fill();
+  ctx.beginPath();ctx.ellipse(x+8,y-18,2.2,2.2,0,0,Math.PI*2);ctx.fill();
+  // 白目ハイライト
+  ctx.fillStyle='rgba(255,255,255,0.85)';
+  ctx.beginPath();ctx.arc(x-6,y-20,1.6,0,Math.PI*2);ctx.fill();
+  ctx.beginPath();ctx.arc(x+10,y-20,1.6,0,Math.PI*2);ctx.fill();
+  // 追跡時：目が血走る
+  if(chasing){
+    ctx.save();ctx.globalAlpha*=0.5;ctx.strokeStyle='#cc2200';ctx.lineWidth=0.8;
+    for(let i=0;i<3;i++){
+      const a=Math.PI*0.3+i*0.4;
+      ctx.beginPath();ctx.moveTo(x-8+Math.cos(a)*3,y-18+Math.sin(a)*2.5);
+      ctx.lineTo(x-8+Math.cos(a)*6.5,y-18+Math.sin(a)*5.5);ctx.stroke();
+      ctx.beginPath();ctx.moveTo(x+8+Math.cos(a)*3,y-18+Math.sin(a)*2.5);
+      ctx.lineTo(x+8+Math.cos(a)*6.5,y-18+Math.sin(a)*5.5);ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // -------- 鼻（本家：平らな2つの鼻穴） --------
+  ctx.fillStyle='#1428a8';
+  ctx.beginPath();ctx.ellipse(x,y-9,4,3,0,0,Math.PI*2);ctx.fill();
+  ctx.fillStyle='#030614';
+  ctx.beginPath();ctx.ellipse(x-2,y-9,1.2,1.5,0,0,Math.PI*2);ctx.fill();
+  ctx.beginPath();ctx.ellipse(x+2,y-9,1.2,1.5,0,0,Math.PI*2);ctx.fill();
+
+  // -------- 口（本家：横に裂けた大きな笑顔） --------
+  ctx.fillStyle='#06040e';
+  ctx.beginPath();
+  ctx.moveTo(x-13,y-3);
+  ctx.bezierCurveTo(x-10,y+5,x+10,y+5,x+13,y-3);
+  ctx.bezierCurveTo(x+10,y-1,x-10,y-1,x-13,y-3);
+  ctx.fill();
+  // 口の縁（唇的な輪郭）
+  ctx.strokeStyle='#0e0820';ctx.lineWidth=1.2;
+  ctx.beginPath();ctx.moveTo(x-13,y-3);ctx.bezierCurveTo(x-10,y+5,x+10,y+5,x+13,y-3);ctx.stroke();
+  // 歯（本家：ぎざぎざ）
+  ctx.fillStyle='#e8e4d0';
+  ctx.beginPath();
+  ctx.moveTo(x-11,y-2);
+  for(let i=0;i<6;i++){
+    const tx=x-9+i*3.6;
+    ctx.lineTo(tx,i%2===0?y-2:y+3);
+  }
+  ctx.lineTo(x+10,y-2);ctx.closePath();ctx.fill();
+  // 舌（ちょっとのぞく）
+  ctx.fillStyle='#8b1010';
+  ctx.beginPath();ctx.ellipse(x,y+4,5,2.5,0,0,Math.PI);ctx.fill();
+
+  // -------- 頬の質感（微妙な凹凸・青みがかった肌） --------
+  ctx.save();ctx.globalAlpha*=0.18;
+  ctx.fillStyle='#8090ff';
+  ctx.beginPath();ctx.ellipse(x-14,y-12,5,4,0.3,0,Math.PI*2);ctx.fill();
+  ctx.beginPath();ctx.ellipse(x+14,y-12,5,4,-0.3,0,Math.PI*2);ctx.fill();
+  ctx.restore();
+
+  ctx.restore();
+}
+
+// ---- ゾーン別アンビエントオーバーレイ ----
+function drawZoneAmbient(){
+  const c0=Math.max(0,Math.floor(camX/TILE)),c1=Math.min(COLS-1,Math.ceil((camX+CW)/TILE));
+  const r0=Math.max(0,Math.floor(camY/TILE)),r1=Math.min(ROWS-1,Math.ceil((camY+CH)/TILE));
+  for(let r=r0;r<=r1;r++){
+    for(let c=c0;c<=c1;c++){
+      if(map[r][c]===T_WALL) continue;
+      let col=null;
+      if(r>=22) col='rgba(80,10,10,0.07)';           // 一階：赤みがかった暗さ
+      else if(r>=14&&r<=20) col='rgba(10,10,50,0.09)'; // 中間フロア：青冷たい
+      else if(r>=5&&r<=12) col='rgba(10,30,80,0.10)';  // 上層ホール：深い青
+      else if(r>=1&&r<=3) col='rgba(0,40,20,0.12)';    // 脱出口：緑
+      if(col){ctx.fillStyle=col;ctx.fillRect(c*TILE,r*TILE,TILE,TILE);}
+    }
+  }
+}
+
+// ---- DRAW MAP ----
+function drawMap(){
+  const c0=Math.max(0,Math.floor(camX/TILE)),c1=Math.min(COLS-1,Math.ceil((camX+CW)/TILE));
+  const r0=Math.max(0,Math.floor(camY/TILE)),r1=Math.min(ROWS-1,Math.ceil((camY+CH)/TILE));
+  for(let r=r0;r<=r1;r++){
+    for(let c=c0;c<=c1;c++){
+      const t=map[r][c];
+      switch(t){
+        case T_WALL:drawWall(c,r);break;
+        case T_FLOOR:drawFloor(c,r);break;
+        case T_DOOR_R:drawFloor(c,r);drawDoorLocked(c,r,'red');break;
+        case T_DOOR_B:drawFloor(c,r);drawDoorLocked(c,r,'blue');break;
+        case T_DOOR_CODE:drawFloor(c,r);drawDoorLocked(c,r,'blue');break;
+        case T_DOOR_OPEN:drawDoorOpen(c,r);break;
+        case T_KEY_R:drawKey(c,r,'red');break;
+        case T_KEY_B:drawKey(c,r,'blue');break;
+        case T_EXIT:drawFloor(c,r);drawExit(c,r);break;
+        case T_HIDE:drawFloor(c,r);drawHide(c,r);break;
+        case T_NOTE:drawNote(c,r);break;
+        case T_CODE_PANEL:drawCodePanel(c,r);break;
+      }
+    }
+  }
+}
+function drawFog(){
+  const maxR=player.hiding?3:7,pcf=player.x/TILE,prf=player.y/TILE;
+  const c0=Math.max(0,Math.floor(camX/TILE)),c1=Math.min(COLS-1,Math.ceil((camX+CW)/TILE));
+  const r0=Math.max(0,Math.floor(camY/TILE)),r1=Math.min(ROWS-1,Math.ceil((camY+CH)/TILE));
+  for(let r=r0;r<=r1;r++){
+    for(let c=c0;c<=c1;c++){
+      const darkness=1-Math.max(0,1-Math.hypot(c+0.5-pcf,r+0.5-prf)/maxR);
+      if(darkness>0.01){ctx.fillStyle='rgba(0,0,0,'+darkness+')';ctx.fillRect(c*TILE,r*TILE,TILE,TILE);}
+    }
+  }
+}
+function drawPrompts(){
+  const pc=Math.floor(player.x/TILE),pr=Math.floor(player.y/TILE);
+  const px=player.x,py=player.y;
+  ctx.font='11px sans-serif';ctx.textAlign='center';ctx.textBaseline='bottom';
+  if(player.nearHide){ctx.fillStyle='rgba(220,220,255,0.92)';ctx.fillText(player.hiding?'[Space] 出る':'[Space] 隠れる',px,py-28);}
+  else if(player.nearNote&&!player.hiding){ctx.fillStyle='rgba(255,255,180,0.92)';ctx.fillText('[Space] 読む',px,py-28);}
+  else if(player.nearPanel&&!player.hiding){ctx.fillStyle='rgba(100,255,150,0.92)';ctx.fillText('[Space] 暗号入力',px,py-28);}
+  else if(player.nearDoor&&!player.hiding){
+    const d=player.nearDoor,k=`${d.c},${d.r}`,info=DOOR_KEY[k];
+    if(info){
+      const ok=(info.type==='red'&&hasRed)||(info.type==='blue'&&hasBlue)||(info.type==='code'&&codeUnlocked);
+      ctx.fillStyle=ok?'rgba(200,255,100,0.9)':'rgba(255,150,80,0.9)';
+      const msg=info.type==='red'?(hasRed?'赤鍵で開く':'赤い鍵が必要…'):info.type==='blue'?(hasBlue?'青鍵で開く':'青い鍵が必要…'):(codeUnlocked?'解錠済み':'暗号が必要…');
+      ctx.fillText(msg,px,py-28);
+    }
+  }
+  if(flashTimer>0&&flashMsg){
+    const a=Math.min(1,flashTimer/20);
+    ctx.save();ctx.globalAlpha=a;
+    ctx.fillStyle='rgba(0,0,0,0.55)';ctx.fillRect(CW/2-camX-160,75,320,34);
+    ctx.fillStyle='#eeffcc';ctx.font='bold 14px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
+    ctx.fillText(flashMsg,CW/2-camX,92);ctx.restore();
+  }
+}
+
+// ---- SCREENS ----
+function drawTitleOni(){
+  const x=CW/2,y=CH-80;
+  ctx.save();ctx.globalAlpha=0.22;
+  ctx.fillStyle='#2233aa';ctx.beginPath();ctx.ellipse(x,y+20,60,80,0,0,Math.PI*2);ctx.fill();
+  ctx.fillStyle='#3344bb';ctx.beginPath();ctx.arc(x,y-40,55,0,Math.PI*2);ctx.fill();
+  ctx.fillStyle='#1122aa';
+  ctx.beginPath();ctx.moveTo(x-30,y-80);ctx.lineTo(x-55,y-145);ctx.lineTo(x-5,y-80);ctx.fill();
+  ctx.beginPath();ctx.moveTo(x+5,y-80);ctx.lineTo(x+55,y-145);ctx.lineTo(x+30,y-80);ctx.fill();
+  ctx.globalAlpha=0.55;ctx.shadowColor='#ff0000';ctx.shadowBlur=22;ctx.fillStyle='#ff2222';
+  ctx.beginPath();ctx.ellipse(x-18,y-44,12,9,0,0,Math.PI*2);ctx.fill();
+  ctx.beginPath();ctx.ellipse(x+18,y-44,12,9,0,0,Math.PI*2);ctx.fill();
+  ctx.restore();
+}
+function drawIntro(){
+  const sl=INTRO_SLIDES[introSlide];
+  const fade=Math.min(1,introTimer/40);
+  const isLast=(introSlide===INTRO_SLIDES.length-1);
+
+  // 夜空
+  ctx.fillStyle='#020206';ctx.fillRect(0,0,CW,CH);
+  const skyG=ctx.createLinearGradient(0,0,0,CH*0.75);
+  skyG.addColorStop(0,'#07070f');skyG.addColorStop(1,'#0d0d1e');
+  ctx.fillStyle=skyG;ctx.fillRect(0,0,CW,CH);
+
+  // 星
+  ctx.save();ctx.globalAlpha=fade*0.7;
+  for(let i=0;i<80;i++){
+    const sx=((i*137+introSlide*31)%CW);
+    const sy=((i*97+introSlide*19)%Math.floor(CH*0.55));
+    const ss=0.8+((i*53)%3)*0.5;
+    const tw=Math.sin(introTimer*0.04+i)*0.4+0.6;
+    ctx.fillStyle=`rgba(200,210,255,${tw*0.8})`;
+    ctx.beginPath();ctx.arc(sx,sy,ss,0,Math.PI*2);ctx.fill();
+  }
+  ctx.restore();
+
+  // 月
+  ctx.save();ctx.globalAlpha=fade*0.85;
+  ctx.shadowColor='rgba(200,220,255,0.6)';ctx.shadowBlur=30;
+  ctx.fillStyle='#d8dff0';ctx.beginPath();ctx.arc(640,80,36,0,Math.PI*2);ctx.fill();
+  ctx.fillStyle='#0d0d1e';ctx.beginPath();ctx.arc(653,74,32,0,Math.PI*2);ctx.fill();
+  ctx.restore();
+
+  // 雲（横スクロール）
+  ctx.save();ctx.globalAlpha=fade*0.25;ctx.fillStyle='#1a1a28';
+  const cx=-(introTimer*0.3)%220;
+  [[cx,60,160,18],[cx+200,40,200,22],[cx-80,90,140,16]].forEach(([x,y,w,h])=>{
+    ctx.beginPath();ctx.ellipse(x+w/2,y,w/2,h,0,0,Math.PI*2);ctx.fill();
+  });
+  ctx.restore();
+
+  // 館シルエット（手前に大きく）
+  ctx.save();ctx.globalAlpha=fade;
+  const gnd=CH*0.72;
+  ctx.fillStyle='#080810';
+  // 本館
+  ctx.fillRect(160,gnd-140,480,140);
+  // 左翼
+  ctx.fillRect(80,gnd-90,100,90);
+  // 右翼
+  ctx.fillRect(620,gnd-90,100,90);
+  // 中央塔
+  ctx.fillRect(350,gnd-230,100,230);
+  // 左小塔
+  ctx.fillRect(195,gnd-175,50,175);
+  // 右小塔
+  ctx.fillRect(555,gnd-175,50,175);
+  // 屋根（三角）
+  ctx.beginPath();ctx.moveTo(340,gnd-230);ctx.lineTo(400,gnd-290);ctx.lineTo(460,gnd-230);ctx.closePath();ctx.fill();
+  ctx.beginPath();ctx.moveTo(183,gnd-175);ctx.lineTo(220,gnd-210);ctx.lineTo(257,gnd-175);ctx.closePath();ctx.fill();
+  ctx.beginPath();ctx.moveTo(543,gnd-175);ctx.lineTo(580,gnd-210);ctx.lineTo(617,gnd-175);ctx.closePath();ctx.fill();
+  // 十字架・尖塔
+  ctx.fillRect(397,gnd-310,6,26);ctx.fillRect(388,gnd-300,24,6);
+
+  // 窓（点滅）
+  const wink=Math.sin(introTimer*0.08)*0.5+0.5;
+  [[220,gnd-120,24,32],[280,gnd-120,24,32],[500,gnd-120,24,32],[560,gnd-120,24,32],
+   [368,gnd-190,16,22],[416,gnd-190,16,22],
+   [200,gnd-155,18,20],[235,gnd-155,18,20],[565,gnd-155,18,20],[600,gnd-155,18,20]].forEach(([wx,wy,ww,wh],i)=>{
+    const on=(i===2||i===5)?wink:(i===7?1-wink:0.85);
+    ctx.fillStyle=`rgba(200,160,60,${on*0.7})`;
+    ctx.fillRect(wx,wy,ww,wh);
+    ctx.strokeStyle=`rgba(80,60,20,0.5)`;ctx.lineWidth=1.5;ctx.strokeRect(wx,wy,ww,wh);
+  });
+
+  // 地面（霧）
+  const fogG=ctx.createLinearGradient(0,gnd,0,CH);
+  fogG.addColorStop(0,'rgba(15,15,30,0.0)');fogG.addColorStop(0.3,'rgba(15,15,30,0.6)');fogG.addColorStop(1,'rgba(5,5,12,1)');
+  ctx.fillStyle=fogG;ctx.fillRect(0,gnd,CW,CH-gnd);
+
+  // 最後のスライド：プレイヤーが館に向かうシルエット
+  if(isLast){
+    const walkX=80+Math.min(introTimer*1.2,260);
+    const walkBob=Math.sin(introTimer*0.25)*2;
+    ctx.fillStyle='rgba(5,5,12,0.95)';
+    // 体
+    ctx.beginPath();ctx.ellipse(walkX,gnd-28+walkBob,6,10,0,0,Math.PI*2);ctx.fill();
+    // 頭
+    ctx.beginPath();ctx.arc(walkX,gnd-42+walkBob,7,0,Math.PI*2);ctx.fill();
+    // 足（歩行）
+    const legAngle=Math.sin(introTimer*0.25);
+    ctx.strokeStyle='rgba(5,5,12,0.95)';ctx.lineWidth=4;ctx.lineCap='round';
+    ctx.beginPath();ctx.moveTo(walkX,gnd-20+walkBob);
+    ctx.lineTo(walkX-6+legAngle*4,gnd+walkBob);ctx.stroke();
+    ctx.beginPath();ctx.moveTo(walkX,gnd-20+walkBob);
+    ctx.lineTo(walkX+6-legAngle*4,gnd+walkBob);ctx.stroke();
+  }
+  ctx.restore();
+
+  // テキストオーバーレイ
+  ctx.save();ctx.globalAlpha=fade;
+  // タイトル
+  ctx.save();ctx.shadowColor='rgba(80,80,200,0.8)';ctx.shadowBlur=16;
+  ctx.fillStyle='#8899ee';ctx.font='bold 14px monospace';ctx.textAlign='center';
+  ctx.fillText(sl.title,CW/2,isLast?CH*0.12:CH*0.15);ctx.restore();
+  // 本文
+  ctx.fillStyle='#ccd0e0';ctx.font='17px serif';ctx.textAlign='center';
+  sl.lines.forEach((line,i)=>{
+    const textFade=Math.min(1,(introTimer-i*18)/25);
+    ctx.globalAlpha=fade*Math.max(0,textFade);
+    ctx.fillText(line,CW/2,isLast?CH*0.22+i*32:CH*0.30+i*32);
+  });
+  // Enter プロンプト
+  if(introTimer>50){
+    ctx.globalAlpha=fade*(0.5+0.5*Math.sin(introTimer*0.1));
+    ctx.fillStyle='#778899';ctx.font='12px monospace';
+    ctx.fillText(isLast?'[ Enter ] 館へ入る':'[ Enter ] 続ける',CW/2,CH-28);
+  }
+  ctx.restore();
+}
+function drawTitle(){
+  titleAnim++;
+  ctx.fillStyle='#030308';ctx.fillRect(0,0,CW,CH);
+  const g=ctx.createRadialGradient(CW/2,CH/2,0,CW/2,CH/2,420);
+  g.addColorStop(0,'rgba(10,10,50,0.85)');g.addColorStop(1,'rgba(0,0,0,0.98)');
+  ctx.fillStyle=g;ctx.fillRect(0,0,CW,CH);
+  drawTitleOni();
+  ctx.save();ctx.shadowColor='#3344ff';ctx.shadowBlur=15+10*Math.sin(titleAnim*0.035);
+  ctx.fillStyle='#5577ff';ctx.font='bold 86px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
+  ctx.fillText('青い鬼',CW/2,150);ctx.restore();
+  ctx.fillStyle='#7788bb';ctx.font='22px sans-serif';ctx.textAlign='center';
+  ctx.fillText('〜ゆづきの脱出〜',CW/2,215);
+  ctx.fillStyle='#445566';ctx.font='13px sans-serif';
+  ctx.fillText('矢印キー / WASD : 移動',CW/2,296);
+  ctx.fillText('Space : 隠れる・メモを読む・暗号入力',CW/2,318);
+  ctx.fillText('赤い鍵と青い鍵を探し、3つのメモの暗号を解いて脱出せよ！',CW/2,340);
+  if(Math.floor(titleAnim/28)%2===0){
+    ctx.save();ctx.fillStyle='#aabbff';ctx.font='bold 17px sans-serif';
+    ctx.shadowColor='#4455ff';ctx.shadowBlur=10;ctx.textAlign='center';
+    ctx.fillText('Enterキーでスタート',CW/2,398);ctx.restore();
+  }
+}
+function drawNoteScreen(){
+  ctx.fillStyle='rgba(0,0,0,0.78)';ctx.fillRect(0,0,CW,CH);
+  const pw=480,ph=300,px=(CW-pw)/2,py=(CH-ph)/2;
+  ctx.fillStyle='#e8e0c8';ctx.beginPath();ctx.rect(px,py,pw,ph);ctx.fill();
+  ctx.strokeStyle='#9a9080';ctx.lineWidth=2;ctx.stroke();
+  ctx.fillStyle='#3a2a1a';ctx.font='bold 15px sans-serif';ctx.textAlign='center';ctx.textBaseline='top';
+  ctx.fillText('── メモ ──',CW/2,py+22);
+  ctx.strokeStyle='#c8c0a8';ctx.lineWidth=0.5;
+  for(let i=0;i<9;i++){const ly=py+56+i*22;ctx.beginPath();ctx.moveTo(px+24,ly);ctx.lineTo(px+pw-24,ly);ctx.stroke();}
+  ctx.fillStyle='#2a1a0a';ctx.font='15px sans-serif';ctx.textAlign='left';
+  currentNote.split('\n').forEach((line,i)=>ctx.fillText(line,px+32,py+62+i*26));
+  ctx.fillStyle='#665544';ctx.font='12px sans-serif';ctx.textAlign='center';
+  ctx.fillText('[Space] で閉じる',CW/2,py+ph-18);
+}
+function drawCodeInputScreen(){
+  ctx.fillStyle='rgba(0,0,0,0.82)';ctx.fillRect(0,0,CW,CH);
+  const pw=420,ph=220,px=(CW-pw)/2,py=(CH-ph)/2;
+  ctx.fillStyle='#0e1620';ctx.fillRect(px,py,pw,ph);
+  ctx.strokeStyle='#2a4060';ctx.lineWidth=2;ctx.strokeRect(px,py,pw,ph);
+  ctx.save();ctx.shadowColor='#00cc66';ctx.shadowBlur=12;
+  ctx.fillStyle='#00cc66';ctx.font='bold 16px monospace';ctx.textAlign='center';ctx.textBaseline='top';
+  ctx.fillText('[ 暗号を入力 ]',CW/2,py+22);ctx.restore();
+  for(let i=0;i<3;i++){
+    const bx=px+60+i*110,by=py+68,bw=80,bh=70;
+    ctx.fillStyle='#0a1828';ctx.fillRect(bx,by,bw,bh);
+    ctx.strokeStyle=codeInput.length>i?'#22aa66':'#1a3050';ctx.lineWidth=2;ctx.strokeRect(bx,by,bw,bh);
+    ctx.fillStyle='#22ff88';ctx.font='bold 42px monospace';ctx.textAlign='center';ctx.textBaseline='middle';
+    ctx.fillText(codeInput[i]||'_',bx+bw/2,by+bh/2);
+  }
+  ctx.fillStyle='#445566';ctx.font='12px sans-serif';ctx.textAlign='center';ctx.textBaseline='bottom';
+  ctx.fillText('数字キーで入力 / Backspaceで削除 / Enterで確定 / Escでキャンセル',CW/2,py+ph-12);
+}
+function drawGameOver(){
+  ctx.save();ctx.translate(-camX,-camY);drawMap();drawOni();drawPlayer();drawFog();ctx.restore();
+  const a=Math.min(1,goTimer/80)*0.78;
+  ctx.fillStyle='rgba(130,0,0,'+a+')';ctx.fillRect(0,0,CW,CH);
+  if(goTimer>90){
+    ctx.save();ctx.shadowColor='#ff0000';ctx.shadowBlur=22;ctx.fillStyle='#ff4444';
+    ctx.font='bold 66px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
+    ctx.fillText('捕まった…',CW/2,CH/2);ctx.restore();
+  }
+  if(goTimer>155&&Math.floor(goTimer/28)%2===0){
+    ctx.fillStyle='#ffaaaa';ctx.font='18px sans-serif';ctx.textAlign='center';
+    ctx.fillText('Enterキーでもう一度  /  Escキーでメニューへ',CW/2,CH/2+80);
+  }
+}
+function drawClear(){
+  ctx.fillStyle='#000a04';ctx.fillRect(0,0,CW,CH);
+  const a=Math.min(1,clearTimer/70);
+  const g=ctx.createRadialGradient(CW/2,CH/2,0,CW/2,CH/2,420);
+  g.addColorStop(0,'rgba(0,90,35,'+a+')');g.addColorStop(1,'rgba(0,0,0,'+a+')');
+  ctx.fillStyle=g;ctx.fillRect(0,0,CW,CH);
+  if(clearTimer>70){
+    ctx.save();ctx.shadowColor='#00ff80';ctx.shadowBlur=28;ctx.fillStyle='#44ff88';
+    ctx.font='bold 74px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
+    ctx.fillText('脱出成功！',CW/2,CH/2-60);ctx.restore();
+    const s=Math.floor(clearTime/60);
+    ctx.fillStyle='#aaffcc';ctx.font='22px sans-serif';ctx.textAlign='center';
+    ctx.fillText('クリアタイム: '+Math.floor(s/60)+':'+String(s%60).padStart(2,'0'),CW/2,CH/2+20);
+    ctx.fillStyle='#88ddaa';ctx.font='17px sans-serif';
+    ctx.fillText('ゆづきは無事に洋館を脱出した。',CW/2,CH/2+60);
+  }
+  if(clearTimer>200&&Math.floor(clearTimer/28)%2===0){
+    ctx.fillStyle='#aaffcc';ctx.font='15px sans-serif';ctx.textAlign='center';
+    ctx.fillText('Enterキーでタイトルに戻る',CW/2,CH/2+110);
+  }
+}
+
+// ---- LOOP ----
+function loop(){
+  ctx.clearRect(0,0,CW,CH);
+  switch(gameState){
+    case 'TITLE':
+      drawTitle();
+      if(enterPressed){initAudio();initGame();introSlide=0;introTimer=0;gameState='INTRO';}
+      break;
+    case 'INTRO':
+      introTimer++;
+      drawIntro();
+      if((enterPressed||spacePressed)&&introTimer>20){
+        introSlide++;introTimer=0;
+        if(introSlide>=INTRO_SLIDES.length){introSlide=0;gameState='PLAYING';}
+      }
+      break;
+    case 'PLAYING':
+      if(escPressed){stopBGM();initGame();gameState='TITLE';break;}
+      updatePlaying();
+      // 演出中は画面シェイク
+      const shk=oniSpotTimer>80?Math.floor(Math.random()*10-5):0;
+      ctx.save();ctx.translate(-camX+shk,-camY+(shk*0.7));
+      drawMap();drawZoneAmbient();drawOni();drawPlayer();drawFog();drawPrompts();
+      // 初遭遇：鬼の上に「！」バルーン
+      if(oniSpotTimer>0){
+        const bx=oni.x-camX,by=oni.y-camY-50;
+        ctx.fillStyle='#fff';ctx.strokeStyle='#000';ctx.lineWidth=2;
+        ctx.beginPath();ctx.roundRect(bx-18,by-30,36,34,6);ctx.fill();ctx.stroke();
+        ctx.beginPath();ctx.moveTo(bx-6,by+4);ctx.lineTo(bx,by+14);ctx.lineTo(bx+6,by+4);ctx.fill();ctx.stroke();
+        ctx.fillStyle='#cc0000';ctx.font='bold 24px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
+        ctx.fillText('！',bx,by-12);
+      }
+      ctx.restore();
+      // 初遭遇フラッシュ
+      if(oniSpotTimer>95){const fa=(oniSpotTimer-95)/15;ctx.fillStyle=`rgba(255,255,255,${fa*0.7})`;ctx.fillRect(0,0,CW,CH);}
+      if(redFlash>0.015){ctx.fillStyle='rgba(255,0,0,'+redFlash+')';ctx.fillRect(0,0,CW,CH);}
+      break;
+    case 'NOTE':
+      ctx.save();ctx.translate(-camX,-camY);drawMap();drawZoneAmbient();drawOni();drawPlayer();drawFog();ctx.restore();
+      drawNoteScreen();
+      if(spacePressed||enterPressed) gameState='PLAYING';
+      break;
+    case 'CODE_INPUT':
+      ctx.save();ctx.translate(-camX,-camY);drawMap();drawZoneAmbient();drawOni();drawPlayer();drawFog();ctx.restore();
+      updateCodeInput();
+      drawCodeInputScreen();
+      break;
+    case 'GAMEOVER':
+      goTimer++;drawGameOver();
+      if(escPressed){gameState='TITLE';break;}
+      if(enterPressed&&goTimer>155){initGame();gameState='PLAYING';}
+      break;
+    case 'CLEAR':
+      clearTimer++;drawClear();
+      if(enterPressed&&clearTimer>200) gameState='TITLE';
+      break;
+  }
+  spacePressed=false;enterPressed=false;escPressed=false;numPressed='';
+  requestAnimationFrame(loop);
+}
+initGame();
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
