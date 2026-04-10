@@ -290,16 +290,16 @@ function initGame(){
 function oniWalkable(c,r){
   if(c<0||c>=COLS||r<0||r>=ROWS) return false;
   const t=map[r][c];
-  return t!==T_WALL&&t!==T_DOOR_R&&t!==T_DOOR_B&&t!==T_DOOR_CODE;
+  return t!==T_WALL; // 鬼はドアをすり抜ける
 }
 function bfs(sc,sr,ec,er){
   if(sc===ec&&sr===er) return [];
   const prev=Array.from({length:ROWS},()=>new Array(COLS).fill(null));
   const vis=Array.from({length:ROWS},()=>new Uint8Array(COLS));
-  const q=[[sc,sr]];vis[sr][sc]=1;
+  const q=[[sc,sr]];let head=0;vis[sr][sc]=1;
   const dirs=[[0,-1],[0,1],[-1,0],[1,0]];
-  while(q.length){
-    const[cc,cr]=q.shift();
+  while(head<q.length){
+    const[cc,cr]=q[head++];
     if(cc===ec&&cr===er){
       const path=[];let cur=[cc,cr];
       while(cur[0]!==sc||cur[1]!==sr){path.unshift(cur);cur=prev[cur[1]][cur[0]];}
@@ -634,29 +634,28 @@ function drawFloor(c,r){
 }
 function drawDoorLocked(c,r,col){
   const x=c*TILE,y=r*TILE;
-  const isRed=col==='red';
+  const isRed=col==='red',isCode=col==='code';
   // 木目グラデーション（扉本体）
   const dg=ctx.createLinearGradient(x,y,x+TILE,y+TILE);
-  dg.addColorStop(0,isRed?'#8a3a1a':'#1e3090');
-  dg.addColorStop(0.4,isRed?'#6a2a12':'#162068');
-  dg.addColorStop(0.7,isRed?'#7a3418':'#1a2878');
-  dg.addColorStop(1,isRed?'#5a2010':'#0e1850');
+  if(isRed){dg.addColorStop(0,'#8a3a1a');dg.addColorStop(0.4,'#6a2a12');dg.addColorStop(0.7,'#7a3418');dg.addColorStop(1,'#5a2010');}
+  else if(isCode){dg.addColorStop(0,'#4a1a6a');dg.addColorStop(0.4,'#361250');dg.addColorStop(0.7,'#421860');dg.addColorStop(1,'#280c40');}
+  else{dg.addColorStop(0,'#1e3090');dg.addColorStop(0.4,'#162068');dg.addColorStop(0.7,'#1a2878');dg.addColorStop(1,'#0e1850');}
   ctx.fillStyle=dg;ctx.fillRect(x,y,TILE,TILE);
   // 木目線（縦）
-  ctx.strokeStyle=isRed?'rgba(0,0,0,0.2)':'rgba(0,0,50,0.25)';ctx.lineWidth=0.8;
+  ctx.strokeStyle=isRed?'rgba(0,0,0,0.2)':isCode?'rgba(30,0,50,0.25)':'rgba(0,0,50,0.25)';ctx.lineWidth=0.8;
   for(let i=0;i<5;i++){
     const wx=x+4+i*7+tileSeed(c,r,i)*3;
     ctx.beginPath();ctx.moveTo(wx,y);ctx.lineTo(wx+tileSeed(c,r,i+5)*4-2,y+TILE);ctx.stroke();
   }
   // 3Dフレーム（明るい上と左、暗い下と右）
-  ctx.fillStyle=isRed?'#c06040':'#4868cc';
+  ctx.fillStyle=isRed?'#c06040':isCode?'#9048cc':'#4868cc';
   ctx.fillRect(x,y,TILE,4);ctx.fillRect(x,y,4,TILE);
-  ctx.fillStyle=isRed?'#2a0c04':'#080c2a';
+  ctx.fillStyle=isRed?'#2a0c04':isCode?'#180828':'#080c2a';
   ctx.fillRect(x,y+TILE-4,TILE,4);ctx.fillRect(x+TILE-4,y,4,TILE);
   // 内側パネル（凹んだ感じ）
   ctx.fillStyle=isRed?'rgba(0,0,0,0.2)':'rgba(0,0,0,0.25)';
   ctx.fillRect(x+6,y+6,TILE-12,TILE-12);
-  ctx.strokeStyle=isRed?'rgba(180,80,40,0.5)':'rgba(40,80,180,0.5)';ctx.lineWidth=1;
+  ctx.strokeStyle=isRed?'rgba(180,80,40,0.5)':isCode?'rgba(140,40,200,0.5)':'rgba(40,80,180,0.5)';ctx.lineWidth=1;
   ctx.strokeRect(x+6,y+6,TILE-12,TILE-12);
   // 蝶番（上と下）
   ctx.fillStyle='#888866';
@@ -676,6 +675,14 @@ function drawDoorLocked(c,r,col){
   ctx.beginPath();ctx.arc(lx,ly-3,6,Math.PI,0);ctx.stroke();
   ctx.strokeStyle='#e8c830';ctx.lineWidth=1.5;
   ctx.beginPath();ctx.arc(lx,ly-3,6,Math.PI,-0.1);ctx.stroke();
+  // 暗号扉：数字マーク
+  if(isCode){
+    const pulse=0.5+0.5*Math.sin(gameTimer*0.1);
+    ctx.save();ctx.shadowColor='rgba(180,80,255,0.8)';ctx.shadowBlur=8*pulse;
+    ctx.fillStyle=`rgba(200,100,255,${0.5+0.4*pulse})`;
+    ctx.font='bold 14px monospace';ctx.textAlign='center';ctx.textBaseline='middle';
+    ctx.fillText('???',x+TILE/2,y+TILE*0.28);ctx.restore();
+  }
 }
 function drawDoorOpen(c,r){
   const x=c*TILE,y=r*TILE;
@@ -1071,7 +1078,7 @@ function drawMap(){
         case T_FLOOR:drawFloor(c,r);break;
         case T_DOOR_R:drawFloor(c,r);drawDoorLocked(c,r,'red');break;
         case T_DOOR_B:drawFloor(c,r);drawDoorLocked(c,r,'blue');break;
-        case T_DOOR_CODE:drawFloor(c,r);drawDoorLocked(c,r,'blue');break;
+        case T_DOOR_CODE:drawFloor(c,r);drawDoorLocked(c,r,'code');break;
         case T_DOOR_OPEN:drawDoorOpen(c,r);break;
         case T_KEY_R:drawKey(c,r,'red');break;
         case T_KEY_B:drawKey(c,r,'blue');break;
@@ -1113,9 +1120,10 @@ function drawPrompts(){
   if(flashTimer>0&&flashMsg){
     const a=Math.min(1,flashTimer/20);
     ctx.save();ctx.globalAlpha=a;
-    ctx.fillStyle='rgba(0,0,0,0.55)';ctx.fillRect(CW/2-camX-160,75,320,34);
+    // world座標でスクリーン中央に描画: camXを足して変換後のスクリーン座標が CW/2 になるよう補正
+    ctx.fillStyle='rgba(0,0,0,0.55)';ctx.fillRect(camX+CW/2-160,camY+75,320,34);
     ctx.fillStyle='#eeffcc';ctx.font='bold 14px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
-    ctx.fillText(flashMsg,CW/2-camX,92);ctx.restore();
+    ctx.fillText(flashMsg,camX+CW/2,camY+92);ctx.restore();
   }
 }
 
